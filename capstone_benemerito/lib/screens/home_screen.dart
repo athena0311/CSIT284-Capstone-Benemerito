@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:capstone_benemerito/data/schedule_repository.dart';
-import 'package:capstone_benemerito/screens/class_form_screen.dart';
 import 'package:capstone_benemerito/models/schedule_item.dart';
-import 'package:capstone_benemerito/services/notification_service.dart';
+import 'package:capstone_benemerito/screens/class_form_screen.dart';
 import 'package:capstone_benemerito/screens/timetable_screen.dart';
+import 'package:capstone_benemerito/services/notification_service.dart';
 
 const _dayNames = [
   '',
@@ -18,6 +18,7 @@ const _dayNames = [
   'Saturday',
   'Sunday',
 ];
+const _shortDayNames = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _monthNames = [
   '',
   'January',
@@ -39,9 +40,23 @@ const double _s1 = 8;
 const double _s2 = 16;
 const double _s3 = 24;
 
-/// Screens at least this wide (maximized browser, tablet landscape) switch to
-/// a two-column layout: status card on the left, schedule list on the right.
+/// Screens at least this wide switch to a two-column layout.
 const double _wideBreakpoint = 900;
+
+/// Soft pastel palette tokens.
+class _Pastel {
+  static const background = Color(0xFFFAF7FC);
+  static const surface = Color(0xFFFFFFFF);
+  static const surfaceSoft = Color(0xFFF3EEFA);
+  static const primary = Color(0xFF7B61B8);
+  static const primaryContainer = Color(0xFFE5DCFA);
+  static const onPrimaryContainer = Color(0xFF2B2144);
+  static const secondaryContainer = Color(0xFFD9F0EA);
+  static const onSecondaryContainer = Color(0xFF1D3B34);
+  static const border = Color(0xFFE6DFF0);
+  static const textMain = Color(0xFF2D263B);
+  static const textMuted = Color(0xFF6E6580);
+}
 
 /// 158 -> "2 h 38 min", 45 -> "45 min", 120 -> "2 h".
 String _formatDuration(int minutes) {
@@ -53,7 +68,35 @@ String _formatDuration(int minutes) {
   return '$h h $m min';
 }
 
-int _shiftDay(int weekday, int delta) => (weekday - 1 + delta + 7) % 7 + 1;
+DateTime _dateForWeekday(DateTime reference, int weekday) {
+  final monday = DateTime(
+    reference.year,
+    reference.month,
+    reference.day,
+  ).subtract(Duration(days: reference.weekday - 1));
+  return monday.add(Duration(days: weekday - 1));
+}
+
+String _weekRangeLabel(DateTime reference, int weekOffset) {
+  final shifted = reference.add(Duration(days: weekOffset * 7));
+  final monday = DateTime(
+    shifted.year,
+    shifted.month,
+    shifted.day,
+  ).subtract(Duration(days: shifted.weekday - 1));
+  final friday = monday.add(const Duration(days: 4));
+
+  final startMonth = _monthNames[monday.month];
+  final endMonth = _monthNames[friday.month];
+  if (monday.month == friday.month) {
+    return '$startMonth ${monday.day} - ${friday.day}';
+  }
+  return '$startMonth ${monday.day} - $endMonth ${friday.day}';
+}
+
+Color _pastelAccent(Color base) => Color.lerp(base, Colors.white, 0.22)!;
+Color _pastelTint(Color base) => Color.lerp(base, Colors.white, 0.90)!;
+Color _pastelBorder(Color base) => Color.lerp(base, Colors.white, 0.65)!;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -75,15 +118,16 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Weekday the user navigated to (1 = Mon … 7 = Sun). Null = follow today.
   int? _pickedDay;
 
+  /// Week offset relative to the current calendar week (0 = this week).
+  int _weekOffset = 0;
+
   @override
   void initState() {
     super.initState();
-    // Refresh every 30 s so "ends in X" and the progress bar stay live.
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
 
-    // Listen to Firestore: emits again whenever the data changes.
     _sub = ScheduleRepository.instance.watchAll().listen(
       (items) {
         if (!mounted) return;
@@ -92,7 +136,6 @@ class _HomeScreenState extends State<HomeScreen> {
           _loading = false;
           _error = null;
         });
-        // Keep reminders in sync with the latest data.
         if (_remind) NotificationService.instance.scheduleWeekly(items);
       },
       onError: (Object e) {
@@ -133,9 +176,49 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _remind = true);
   }
 
+  void _selectWeekday(int weekday, int todayWeekday) {
+    setState(() {
+      _pickedDay = (_weekOffset == 0 && weekday == todayWeekday) ? null : weekday;
+    });
+  }
+
   void _goToDay(int delta, int shown, int todayWeekday) {
-    final next = _shiftDay(shown, delta);
-    setState(() => _pickedDay = next == todayWeekday ? null : next);
+    var nextWeekOffset = _weekOffset;
+    var nextDay = shown + delta;
+
+    if (nextDay < 1) {
+      nextWeekOffset -= 1;
+      nextDay = 7;
+    } else if (nextDay > 7) {
+      nextWeekOffset += 1;
+      nextDay = 1;
+    }
+
+    setState(() {
+      _weekOffset = nextWeekOffset;
+      _pickedDay = (nextWeekOffset == 0 && nextDay == todayWeekday)
+          ? null
+          : nextDay;
+    });
+  }
+
+  void _shiftWeek(int delta, int todayWeekday) {
+    final nextOffset = _weekOffset + delta;
+    setState(() {
+      _weekOffset = nextOffset;
+      if (nextOffset == 0 && _pickedDay == todayWeekday) {
+        _pickedDay = null;
+      } else {
+        _pickedDay ??= todayWeekday;
+      }
+    });
+  }
+
+  void _jumpToToday() {
+    setState(() {
+      _weekOffset = 0;
+      _pickedDay = null;
+    });
   }
 
   String _nextClassText(int weekday) {
@@ -155,7 +238,6 @@ class _HomeScreenState extends State<HomeScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Opens the add / edit form. The form pops with a status message.
   Future<void> _openForm({ScheduleItem? item}) async {
     final day = _pickedDay ?? DateTime.now().weekday;
     final result = await Navigator.of(context).push<String>(
@@ -171,6 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: _Pastel.surface,
         title: const Text('Delete class?'),
         content: Text(
           '"${item.subject}" on ${_dayNames[item.dayOfWeek]} will be removed.',
@@ -181,6 +264,10 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFF3B8C4),
+              foregroundColor: const Color(0xFF4A1C28),
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -198,8 +285,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showDetails(ScheduleItem item) {
     final textTheme = Theme.of(context).textTheme;
+    final accent = _pastelAccent(item.color);
+
     showModalBottomSheet<void>(
       context: context,
+      backgroundColor: _Pastel.surface,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Padding(
@@ -208,18 +298,30 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                item.subjectCode,
-                style: TextStyle(
-                  color: item.color,
-                  fontWeight: FontWeight.w800,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: _pastelTint(item.color),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  item.subjectCode,
+                  style: TextStyle(
+                    color: accent,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Text(
                 item.subject,
                 style: textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
+                  color: _Pastel.textMain,
                 ),
               ),
               const SizedBox(height: _s2),
@@ -243,6 +345,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF9E3B52),
+                        side: const BorderSide(color: Color(0xFFEAC2CC)),
+                      ),
                       onPressed: () {
                         Navigator.pop(sheetContext);
                         _confirmDelete(item);
@@ -254,6 +360,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(width: _s1),
                   Expanded(
                     child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _Pastel.primaryContainer,
+                        foregroundColor: _Pastel.onPrimaryContainer,
+                      ),
                       onPressed: () {
                         Navigator.pop(sheetContext);
                         _openForm(item: item);
@@ -274,17 +384,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        backgroundColor: _Pastel.background,
+        body: Center(
+          child: CircularProgressIndicator(color: _Pastel.primary),
+        ),
+      );
     }
     if (_error != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('BSIT - 3')),
+        backgroundColor: _Pastel.background,
+        appBar: AppBar(
+          backgroundColor: _Pastel.background,
+          title: const Text('BSIT - 3'),
+        ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(_s3),
             child: Text(
               "Couldn't load the schedule.\n$_error",
               textAlign: TextAlign.center,
+              style: const TextStyle(color: _Pastel.textMain),
             ),
           ),
         ),
@@ -294,7 +414,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now();
     final minutes = now.hour * 60 + now.minute;
     final shown = _pickedDay ?? now.weekday;
-    final isToday = shown == now.weekday;
+    final isToday = _weekOffset == 0 && shown == now.weekday;
+    final shownDate = _dateForWeekday(
+      now.add(Duration(days: _weekOffset * 7)),
+      shown,
+    );
     final dayItems = schedulesForDay(_items, shown);
 
     ScheduleItem? current;
@@ -312,12 +436,25 @@ class _HomeScreenState extends State<HomeScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
+      backgroundColor: _Pastel.background,
       appBar: AppBar(
-        title: const Text('BSIT - 3'),
+        backgroundColor: _Pastel.background,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: _Pastel.textMain,
+        title: const Text(
+          'BSIT - 3',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: _Pastel.textMain,
+          ),
+        ),
         actions: [
           IconButton(
-            tooltip: 'Weekly timetable',
-            icon: const Icon(Icons.calendar_view_week),
+            tooltip: 'Weekly Timetable',
+            icon: const Icon(
+              Icons.calendar_view_week,
+              color: _Pastel.primary,
+            ),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => TimetableScreen(items: _items)),
             ),
@@ -328,31 +465,48 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= _wideBreakpoint;
 
+          final weekSelector = _WeekSelectorBar(
+            weekLabel: _weekRangeLabel(now, _weekOffset),
+            referenceDate: now.add(Duration(days: _weekOffset * 7)),
+            selectedWeekday: shown,
+            todayWeekday: now.weekday,
+            isCurrentWeek: _weekOffset == 0,
+            items: _items,
+            onSelectDay: (day) => _selectWeekday(day, now.weekday),
+            onPreviousWeek: () => _shiftWeek(-1, now.weekday),
+            onNextWeek: () => _shiftWeek(1, now.weekday),
+          );
+
           final header = Row(
             children: [
               Expanded(
                 child: Text(
                   isToday
                       ? '${_dayNames[now.weekday]}, ${_monthNames[now.month]} ${now.day}'
-                      : _dayNames[shown],
+                      : '${_dayNames[shown]}, ${_monthNames[shownDate.month]} ${shownDate.day}',
                   style: textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
+                    color: _Pastel.textMain,
                   ),
                 ),
               ),
               if (!isToday)
                 TextButton(
-                  onPressed: () => setState(() => _pickedDay = null),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _Pastel.primary,
+                    backgroundColor: _Pastel.surfaceSoft,
+                  ),
+                  onPressed: _jumpToToday,
                   child: const Text('Today'),
                 ),
               IconButton(
                 tooltip: 'Previous day',
-                icon: const Icon(Icons.chevron_left),
+                icon: const Icon(Icons.chevron_left, color: _Pastel.textMain),
                 onPressed: () => _goToDay(-1, shown, now.weekday),
               ),
               IconButton(
                 tooltip: 'Next day',
-                icon: const Icon(Icons.chevron_right),
+                icon: const Icon(Icons.chevron_right, color: _Pastel.textMain),
                 onPressed: () => _goToDay(1, shown, now.weekday),
               ),
             ],
@@ -373,6 +527,7 @@ class _HomeScreenState extends State<HomeScreen> {
               isToday ? "Today's schedule" : "${_dayNames[shown]}'s schedule",
               style: textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
+                color: _Pastel.textMain,
               ),
             ),
             const SizedBox(height: _s1),
@@ -394,40 +549,53 @@ class _HomeScreenState extends State<HomeScreen> {
           ];
 
           final Widget content = wide
-              // Two columns that stretch with the window.
               ? Padding(
                   padding: const EdgeInsets.all(_s3),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      weekSelector,
+                      const SizedBox(height: _s3),
                       Expanded(
-                        flex: 4,
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              header,
-                              const SizedBox(height: _s1),
-                              hero,
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: _s3),
-                      Expanded(
-                        flex: 6,
-                        child: ListView(
-                          padding: const EdgeInsets.only(top: _s1, bottom: 88),
-                          children: scheduleWidgets,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    header,
+                                    const SizedBox(height: _s1),
+                                    hero,
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: _s3),
+                            Expanded(
+                              flex: 6,
+                              child: ListView(
+                                padding: const EdgeInsets.only(
+                                  top: _s1,
+                                  bottom: 88,
+                                ),
+                                children: scheduleWidgets,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 )
-              // Single column for phones / narrow windows.
               : ListView(
                   padding: const EdgeInsets.fromLTRB(_s2, _s2, _s2, 88),
                   children: [
+                    weekSelector,
+                    const SizedBox(height: _s2),
                     header,
                     const SizedBox(height: _s1),
                     hero,
@@ -436,7 +604,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 );
 
-          // Swipe left / right to change day.
           return GestureDetector(
             behavior: HitTestBehavior.translucent,
             onHorizontalDragEnd: (d) {
@@ -449,16 +616,39 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: _Pastel.secondaryContainer,
+        foregroundColor: _Pastel.onSecondaryContainer,
+        elevation: 1,
         onPressed: () => _openForm(),
         icon: const Icon(Icons.add),
-        label: const Text('Add class'),
+        label: const Text(
+          'Add class',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
       bottomNavigationBar: SafeArea(
-        child: SwitchListTile(
-          title: const Text('Class reminders'),
-          subtitle: const Text('Notify me 10 minutes before each class'),
-          value: _remind,
-          onChanged: _toggleReminders,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: _Pastel.surfaceSoft,
+            border: Border(top: BorderSide(color: _Pastel.border)),
+          ),
+          child: SwitchListTile(
+            activeThumbColor: _Pastel.primary,
+            activeTrackColor: _Pastel.primaryContainer,
+            title: const Text(
+              'Class reminders',
+              style: TextStyle(
+                color: _Pastel.textMain,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: const Text(
+              'Notify me 10 minutes before each class',
+              style: TextStyle(color: _Pastel.textMuted),
+            ),
+            value: _remind,
+            onChanged: _toggleReminders,
+          ),
         ),
       ),
     );
@@ -526,7 +716,157 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Dark summary card at the top of the screen.
+class _WeekSelectorBar extends StatelessWidget {
+  const _WeekSelectorBar({
+    required this.weekLabel,
+    required this.referenceDate,
+    required this.selectedWeekday,
+    required this.todayWeekday,
+    required this.isCurrentWeek,
+    required this.items,
+    required this.onSelectDay,
+    required this.onPreviousWeek,
+    required this.onNextWeek,
+  });
+
+  final String weekLabel;
+  final DateTime referenceDate;
+  final int selectedWeekday;
+  final int todayWeekday;
+  final bool isCurrentWeek;
+  final List<ScheduleItem> items;
+  final ValueChanged<int> onSelectDay;
+  final VoidCallback onPreviousWeek;
+  final VoidCallback onNextWeek;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: _Pastel.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _Pastel.border),
+      ),
+      child: Column(
+        children: [
+          Container(
+            color: _Pastel.surfaceSoft,
+            padding: const EdgeInsets.symmetric(horizontal: _s2, vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    weekLabel,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: _Pastel.textMain,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Previous week',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.chevron_left,
+                    size: 20,
+                    color: _Pastel.textMain,
+                  ),
+                  onPressed: onPreviousWeek,
+                ),
+                IconButton(
+                  tooltip: 'Next week',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: _Pastel.textMain,
+                  ),
+                  onPressed: onNextWeek,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: _Pastel.border),
+          Row(
+            children: List.generate(5, (index) {
+              final weekday = index + 1;
+              final date = _dateForWeekday(referenceDate, weekday);
+              final isSelected = selectedWeekday == weekday;
+              final isActualToday = isCurrentWeek && todayWeekday == weekday;
+              final hasClasses = schedulesForDay(items, weekday).isNotEmpty;
+
+              final bgColor = isSelected
+                  ? _Pastel.primaryContainer
+                  : _Pastel.surface;
+              final fgColor = isSelected
+                  ? _Pastel.onPrimaryContainer
+                  : _Pastel.textMain;
+              final subColor = isSelected
+                  ? _Pastel.onPrimaryContainer.withValues(alpha: 0.78)
+                  : _Pastel.textMuted;
+
+              return Expanded(
+                child: InkWell(
+                  onTap: () => onSelectDay(weekday),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: bgColor,
+                      border: index < 4
+                          ? const Border(
+                              right: BorderSide(color: _Pastel.border),
+                            )
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _shortDayNames[weekday],
+                          style: TextStyle(
+                            color: fgColor,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isActualToday ? '(Today)' : '${date.day}',
+                          style: TextStyle(
+                            color: isActualToday ? _Pastel.primary : subColor,
+                            fontWeight: isActualToday
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: hasClasses
+                                ? _Pastel.primary
+                                : Colors.transparent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HeroCard extends StatelessWidget {
   const _HeroCard({
     required this.label,
@@ -548,16 +888,22 @@ class _HeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final on = scheme.onInverseSurface;
-    // Lighten the subject color a little so it stays visible on the dark card.
-    final barColor = accent == null
-        ? null
-        : Color.lerp(accent, Colors.white, .25);
+    final cardBg = accent != null
+        ? _pastelTint(accent!)
+        : _Pastel.primaryContainer;
+    final cardBorder = accent != null
+        ? _pastelBorder(accent!)
+        : const Color(0xFFD2C3F5);
+    final dotColor = accent != null ? _pastelAccent(accent!) : _Pastel.primary;
 
     return Card(
       margin: EdgeInsets.zero,
-      color: scheme.inverseSurface,
+      elevation: 0,
+      color: cardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: cardBorder),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -565,46 +911,52 @@ class _HeroCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (accent != null) ...[
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: barColor,
-                      shape: BoxShape.circle,
-                    ),
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(width: _s1),
-                ],
+                ),
+                const SizedBox(width: _s1),
                 Flexible(
                   child: Text(
                     label,
-                    style: TextStyle(color: on.withOpacity(.75)),
+                    style: const TextStyle(
+                      color: _Pastel.textMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(
               title,
-              style: TextStyle(
-                color: on,
+              style: const TextStyle(
+                color: _Pastel.onPrimaryContainer,
                 fontSize: 24,
                 fontWeight: FontWeight.w800,
               ),
             ),
             for (final l in lines.where((l) => l.isNotEmpty)) ...[
               const SizedBox(height: 4),
-              Text(l, style: TextStyle(color: on.withOpacity(.85))),
+              Text(
+                l,
+                style: TextStyle(
+                  color: _Pastel.onPrimaryContainer.withValues(alpha: 0.82),
+                ),
+              ),
             ],
             if (progress != null) ...[
               const SizedBox(height: _s2),
               LinearProgressIndicator(
                 value: progress!.clamp(0.0, 1.0),
-                color: barColor,
-                backgroundColor: on.withOpacity(.2),
-                minHeight: 6,
-                borderRadius: BorderRadius.circular(4),
+                color: dotColor,
+                backgroundColor: Colors.white.withValues(alpha: 0.7),
+                minHeight: 7,
+                borderRadius: BorderRadius.circular(6),
               ),
               const SizedBox(height: 6),
               Row(
@@ -612,11 +964,17 @@ class _HeroCard extends StatelessWidget {
                 children: [
                   Text(
                     progressLeft ?? '',
-                    style: TextStyle(color: on.withOpacity(.75), fontSize: 12),
+                    style: const TextStyle(
+                      color: _Pastel.textMuted,
+                      fontSize: 12,
+                    ),
                   ),
                   Text(
                     progressRight ?? '',
-                    style: TextStyle(color: on.withOpacity(.75), fontSize: 12),
+                    style: const TextStyle(
+                      color: _Pastel.textMuted,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),
@@ -636,15 +994,17 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: muted),
+          Icon(icon, size: 16, color: _Pastel.textMuted),
           const SizedBox(width: _s1),
           Expanded(
-            child: Text(text, style: TextStyle(color: muted)),
+            child: Text(
+              text,
+              style: const TextStyle(color: _Pastel.textMuted),
+            ),
           ),
         ],
       ),
@@ -660,22 +1020,40 @@ class _EmptyDay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: _s3),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: _s3, horizontal: _s2),
+      decoration: BoxDecoration(
+        color: _Pastel.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _Pastel.border),
+      ),
       child: Column(
         children: [
-          Icon(Icons.event_available_outlined, size: 48, color: muted),
+          const Icon(
+            Icons.event_available_outlined,
+            size: 48,
+            color: _Pastel.primary,
+          ),
           const SizedBox(height: _s1),
-          Text(text, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
           Text(
+            text,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: _Pastel.textMain,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
             'Enjoy the free time, or open the weekly view to plan ahead.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: muted),
+            style: TextStyle(color: _Pastel.textMuted),
           ),
           const SizedBox(height: _s2),
           FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              backgroundColor: _Pastel.primaryContainer,
+              foregroundColor: _Pastel.onPrimaryContainer,
+            ),
             onPressed: onAdd,
             icon: const Icon(Icons.add),
             label: const Text('Add a class'),
@@ -701,15 +1079,19 @@ class _ClassTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final accent = _pastelAccent(item.color);
+    final softBg = isNow ? _pastelTint(item.color) : _Pastel.surface;
+    final borderColor = isNow ? accent : _pastelBorder(item.color);
 
     return Card(
       margin: const EdgeInsets.only(bottom: _s1),
+      elevation: 0,
+      color: softBg,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: isNow ? item.color : Theme.of(context).dividerColor,
+          color: borderColor,
           width: isNow ? 2 : 1,
         ),
       ),
@@ -719,32 +1101,43 @@ class _ClassTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(width: 6, color: item.color),
+              Container(width: 7, color: accent),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
                       Expanded(
                         child: Opacity(
-                          opacity: isPast ? .6 : 1,
+                          opacity: isPast ? .65 : 1,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                item.subjectCode,
-                                style: TextStyle(
-                                  color: item.color,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _pastelTint(item.color),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  item.subjectCode,
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 6),
                               Text(
                                 item.subject,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 16,
+                                  color: _Pastel.textMain,
                                 ),
                               ),
                               _InfoRow(
@@ -767,13 +1160,25 @@ class _ClassTile extends StatelessWidget {
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.check_circle, color: scheme.primary),
-                            const SizedBox(height: 2),
-                            Text(
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: const BoxDecoration(
+                                color: _Pastel.secondaryContainer,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.check,
+                                size: 16,
+                                color: _Pastel.onSecondaryContainer,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
                               'Done',
                               style: TextStyle(
-                                color: scheme.primary,
+                                color: _Pastel.onSecondaryContainer,
                                 fontSize: 12,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],

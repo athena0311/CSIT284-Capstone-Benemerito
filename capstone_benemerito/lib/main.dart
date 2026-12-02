@@ -31,7 +31,11 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Class Schedule',
-      theme: ThemeData(primarySwatch: Colors.blue, useMaterial3: true),
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF9D84D8),
+        scaffoldBackgroundColor: const Color(0xFFFAF7FC),
+      ),
       home: const HomeScreen(),
     );
   }

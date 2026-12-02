@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'package:capstone_benemerito/models/schedule_item.dart';
 
+const _blockGreyBold = Color(0xFF3F3A4A);
+const _blockGreyRegular = Color(0xFF5A5468);
+
 /// Weekly Monday–Saturday grid, 7 AM to 6 PM.
 class TimetableScreen extends StatelessWidget {
   const TimetableScreen({super.key, required this.items});
@@ -28,7 +31,7 @@ class TimetableScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Weekly timetable')),
+      appBar: AppBar(title: const Text('Weekly Timetable')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
         child: Column(
@@ -117,7 +120,7 @@ class _DayColumn extends StatelessWidget {
     return Container(
       height: height,
       decoration: BoxDecoration(
-        color: isToday ? scheme.primaryContainer.withOpacity(.35) : null,
+        color: isToday ? scheme.primaryContainer.withValues(alpha: 0.35) : null,
         border: Border(left: BorderSide(color: Theme.of(context).dividerColor)),
       ),
       child: Stack(
@@ -139,31 +142,41 @@ class _DayColumn extends StatelessWidget {
               child: Tooltip(
                 message: '${i.subject}\n${i.timeRange}\n${i.room}',
                 child: Container(
-                  padding: const EdgeInsets.all(4),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                   decoration: BoxDecoration(
                     color: i.color,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: Color.lerp(i.color, Colors.black, 0.14)!,
+                    ),
                   ),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Text(
                         i.subjectCode,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                          color: _blockGreyBold,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          height: 1.2,
                         ),
                       ),
+                      const SizedBox(height: 2),
                       Text(
                         i.room,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
+                          color: _blockGreyRegular,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
                         ),
                       ),
                     ],

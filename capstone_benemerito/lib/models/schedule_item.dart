@@ -74,12 +74,12 @@ class ScheduleItem {
   String get timeRange => '${format(startMinutes)} – ${format(endMinutes)}';
 
   static const palette = [
-    Color(0xFF2F4BD8),
-    Color(0xFF0E8F6E),
-    Color(0xFFC2410C),
-    Color(0xFF8B3FC4),
-    Color(0xFFB4236B),
-    Color(0xFF0F7C96),
+    Color(0xFFC7D7FF),
+    Color(0xFFC5EFE2),
+    Color(0xFFFFD6C2),
+    Color(0xFFE3CFFF),
+    Color(0xFFFFCCE2),
+    Color(0xFFC4ECF7),
   ];
 
   /// Same subject code always gets the same color.
